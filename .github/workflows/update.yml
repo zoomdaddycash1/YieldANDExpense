@@ -1,0 +1,42 @@
+name: Update Yield and Expense CSV
+on:
+  workflow_dispatch: # Lets you click "Run" anytime manually
+  schedule:
+    - cron: '0 13 * * 1' # Automatically updates every Monday morning
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install yfinance pandas openpyxl
+      - run: |
+          python -c "
+          import pandas as pd, yfinance as yf
+          
+          # Reads the 'Ticker' column from your uploaded .xlsx file
+          df = pd.read_excel('etf_performance_tracker_2026_excel.xlsx')
+          tickers = df['Ticker'].dropna().unique()
+          
+          rows = []
+          for s in tickers:
+              info = yf.Ticker(str(s).strip()).info
+              exp = info.get('netExpenseRatio') or info.get('annualReportExpenseRatio')
+              if exp and exp > 0.1: exp /= 100
+              yld = info.get('yield') or info.get('trailingAnnualDividendYield') or 0.0
+              rows.append({'Ticker': s, 'Yield': round(yld, 5), 'Expense_Ratio': round(exp, 5) if exp else ''})
+              
+          pd.DataFrame(rows).to_csv('yield_expense.csv', index=False)
+          "
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add yield_expense.csv
+          git commit -m "Update yield and expense" || exit 0
+          git push
